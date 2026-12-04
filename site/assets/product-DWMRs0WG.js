@@ -1,0 +1,1 @@
+import{n as e}from"./product-UuJLDvNe.js";import{pa as t,u as n}from"./index-C2HLkDNk.js";var r=function(){let r=n.useLoaderData();return t(e,{data:r},r.product.id)};export{r as component};

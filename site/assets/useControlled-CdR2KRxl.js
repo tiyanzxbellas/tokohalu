@@ -1,0 +1,1 @@
+import{Fa as e,Pa as t,wa as n}from"./index-C2HLkDNk.js";function r({controlled:r,default:i,name:a,state:o=`value`}){let{current:s}=t(r!==void 0),[c,l]=e(()=>i);return[s&&r!==void 0?r:c,n(e=>{s||l(e)},[])]}export{r as t};

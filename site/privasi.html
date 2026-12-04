@@ -1,0 +1,282 @@
+<!DOCTYPE html><html lang="id"><head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data: https://photos.tokohalu.id; object-src 'none'; base-uri 'none'; form-action 'self'; script-src 'self' 'sha256-opMprJ3LfNeWzVW1YovwcXs055Q9kTgjvsdGcorDprc=' 'sha256-3/Ntt/JtvT9IglMc3R8yN97ugI+J07d37Ho5cXUD+t8=' 'sha256-z3w5hLle1veOCwVbGPepR0uNb8m6/JkPJQetPRDIDcI=' 'sha256-REkTQ3mZNdOnZ0xWxlKdqBEAWdIVpJdIT6tm57gvq8Y='"/><meta name="tokohalu-static" content="/data/catalogue.8e22ebf420ec27d6.json"/><meta name="tokohalu-build" content="mx7kb2sl"/><meta name="tokohalu-commit" content="896d938ec52078c1bddd4661566b22151cdbadb4"/><link rel="stylesheet" href="/assets/index-DfCrb-HM.css" data-precedence="default"/><meta charset="UTF-8"/><script>((themeColors, unsupported) => {
+  let supported = false;
+  try {
+    supported =
+      typeof [].at === "function" &&
+      new RegExp("(?<=a)b").test("ab") &&
+      CSS.supports("color", "color-mix(in srgb, red, blue)") &&
+      typeof CSS.registerProperty === "function";
+  } catch {}
+  if (!supported && typeof window !== "undefined") {
+    window.tokohaluUnsupported = true;
+    addEventListener("DOMContentLoaded", () => {
+      for (const el of document.body.children) el.style.display = "none";
+      document.documentElement.style.cssText =
+        "background:#fff;color-scheme:light";
+      document.body.style.background = "#fff";
+      const box = document.createElement("main");
+      box.style.cssText =
+        "font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:0 auto;padding:2rem 1.5rem;color:#222";
+      const lines = [
+        [
+          "p",
+          unsupported.banner,
+          "font-size:14px;margin:0 0 1.5rem;color:#555",
+        ],
+        [
+          "h1",
+          unsupported.title,
+          "font-size:24px;font-weight:700;margin:0 0 1rem",
+        ],
+        ...unsupported.body.map((text) => ["p", text, "margin:0 0 1rem"]),
+      ];
+      for (const [tag, text, style] of lines) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        el.style.cssText = style;
+        box.append(el);
+      }
+      document.body.append(box);
+    });
+  }
+
+  if (supported && typeof window !== "undefined" && !window.tokohaluHeal) {
+    const HEAL_KEY = "tokohalu:heal";
+    const HEAL_TRIES = 2;
+    const HEAL_WINDOW_MS = 600000;
+    const HEAL_ROUNDS = 360;
+    const STUCK_ROUNDS = 5;
+    const FIRST_WAIT_MS = 400;
+    const EARLY_WAIT_MS = 3000;
+    const LAST_WAIT_MS = 8000;
+    const FORGET_WAIT_MS = 2000;
+    const ASSET_CACHES = "tokohalu-assets-";
+    const MAX_REFRESH = 128;
+    const OWN_FILES =
+      'link[rel="modulepreload"][href^="/assets/"], link[rel="stylesheet"][href^="/assets/"], script[src^="/assets/"]';
+    const SHEETS = 'link[rel="stylesheet"][href^="/assets/"]';
+    const pending = [];
+    let healing = false;
+    let asked = false;
+    let hydrated = false;
+    let leaving = false;
+    const meta = document.getElementsByName("tokohalu-build")[0];
+    const build = meta ? meta.content : "";
+    const page = () => build + location.pathname;
+    const tell = (state) =>
+      dispatchEvent(new CustomEvent("tokohalu:healing", { detail: state }));
+    const unstyled = () =>
+      [].some.call(document.querySelectorAll(SHEETS), (l) => !l.sheet);
+    const usable = (url) =>
+      fetch(url, { cache: "reload" }).then(
+        (r) =>
+          r.ok &&
+          !r.headers.has("x-tokohalu-gone") &&
+          !/html/.test(r.headers.get("content-type") || "")
+            ? "ok"
+            : "bad",
+        () => "unreachable",
+      );
+    const live = () =>
+      fetch("/build.json", { cache: "no-store" }).then(
+        (r) =>
+          r.ok
+            ? r.json().then(
+                (d) => String(d.build),
+                () => "",
+              )
+            : "",
+        () => null,
+      );
+    const pause = (ms) =>
+      new Promise((done) => {
+        addEventListener("online", done, { once: true });
+        setTimeout(done, ms);
+      });
+    const ownFiles = () =>
+      [
+        ...new Set(
+          performance
+            .getEntriesByType("resource")
+            .map((e) => e.name)
+            .concat(
+              [].map.call(
+                document.querySelectorAll(OWN_FILES),
+                (el) => el.href || el.src,
+              ),
+            ),
+        ),
+      ]
+        .filter((n) => {
+          const url = new URL(n);
+          return (
+            url.origin === location.origin &&
+            /^\/(assets|data)\//.test(url.pathname)
+          );
+        })
+        .slice(-MAX_REFRESH);
+    const forget = async (last) => {
+      const worker = navigator.serviceWorker;
+      if (!worker || !worker.controller) return;
+      try {
+        if (last)
+          await Promise.all(
+            (await worker.getRegistrations()).map((r) => r.unregister()),
+          );
+        const names = await caches.keys();
+        await Promise.all(
+          names
+            .filter((n) => n.startsWith(last ? "tokohalu-" : ASSET_CACHES))
+            .map((n) => caches.delete(n)),
+        );
+      } catch {}
+    };
+    const repair = async (tries) => {
+      await pause(asked ? FIRST_WAIT_MS : EARLY_WAIT_MS);
+      if (leaving || (!asked && hydrated && !unstyled())) {
+        healing = false;
+        pending.length = 0;
+        return;
+      }
+      const own = build ? parseInt(build, 36) : 0;
+      let wait = FIRST_WAIT_MS;
+      let stuck = 0;
+      let latest = null;
+      const fine = new Set();
+      for (
+        let round = 0;
+        round < HEAL_ROUNDS && stuck < STUCK_ROUNDS;
+        round++
+      ) {
+        latest = navigator.onLine === false ? null : await live();
+        tell(latest === null ? "offline" : "loading");
+        if (latest !== null) {
+          const named = [].concat(...(await Promise.all(pending)));
+          const urls = (named.length ? named : ownFiles()).filter(
+            (u) => !fine.has(u),
+          );
+          const found = await Promise.all(urls.map(usable));
+          urls.forEach((u, i) => found[i] === "ok" && fine.add(u));
+          if (found.every((f) => f === "ok") || parseInt(latest, 36) > own)
+            break;
+          if (found.includes("unreachable")) tell("offline");
+          else stuck++;
+        }
+        await pause(wait);
+        wait = Math.min(wait * 2, LAST_WAIT_MS);
+      }
+      if (latest !== null && !leaving)
+        await Promise.race([
+          forget(tries + 1 >= HEAL_TRIES),
+          new Promise((done) => setTimeout(done, FORGET_WAIT_MS)),
+        ]);
+      try {
+        sessionStorage.setItem(
+          HEAL_KEY,
+          JSON.stringify([page(), tries + 1, Date.now()]),
+        );
+      } catch {}
+      if (!leaving) location.reload();
+    };
+    const heal = (urls, early) => {
+      let tries = 0;
+      try {
+        const last = JSON.parse(sessionStorage.getItem(HEAL_KEY));
+        if (
+          last &&
+          last[0] === page() &&
+          !(Date.now() - last[2] > HEAL_WINDOW_MS)
+        )
+          tries = last[1];
+      } catch {}
+      if (tries >= HEAL_TRIES) return false;
+      if (!early) asked = true;
+      pending.push(Promise.resolve(urls).catch(() => []));
+      if (!healing) void repair(tries);
+      healing = true;
+      return true;
+    };
+    window.tokohaluHeal = (urls) => heal(urls, false);
+    addEventListener("pagehide", () => (leaving = true));
+    addEventListener("beforeunload", () => (leaving = true));
+    addEventListener("pageshow", () => (leaving = false));
+    const UNLOADED =
+      /Importing a module script failed|dynamically imported module|does not provide an export named|import not found|Importing binding name/;
+    const unloaded = (reason) => {
+      if (!hydrated && !leaving && UNLOADED.test(String(reason)))
+        heal([], true);
+    };
+    addEventListener("unhandledrejection", (e) => unloaded(e.reason));
+    addEventListener(
+      "error",
+      (e) => {
+        const el = e.target;
+        if (el === window) return unloaded(e.message);
+        if (!el || hydrated || leaving) return;
+        const url = el.tagName === "SCRIPT" ? el.src : el.href;
+        if (!/^[^?#]*\/assets\//.test(url || "")) return;
+        heal([url], true);
+      },
+      true,
+    );
+    addEventListener(
+      "load",
+      () => {
+        for (const link of document.querySelectorAll(SHEETS))
+          if (!link.sheet) heal([link.href], true);
+      },
+      { once: true },
+    );
+    addEventListener("tokohalu:hydrated", () => (hydrated = true), {
+      once: true,
+    });
+  }
+
+  try {
+    const a = JSON.parse(localStorage.getItem("tokohalu:appearance:v1"));
+    const d = document.documentElement.dataset;
+    if (a && /^[a-z-]+$/.test(a.theme)) {
+      d.theme = a.theme;
+      const color = themeColors[a.theme];
+      if (typeof color === "string") {
+        const meta = document.createElement("meta");
+        meta.name = "theme-color";
+        meta.content = color;
+        document.head.prepend(meta);
+      }
+    }
+    if (a && a.mode === "dark") d.mode = "dark";
+    if (localStorage.getItem("tokohalu:v1") !== null) d.savedState = "";
+  } catch {}
+  addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    window.tokohaluInstallPrompt = e;
+  });
+  let held = null;
+  const hold = (e) => {
+    const button =
+      e.target && e.target.closest ? e.target.closest("button") : null;
+    if (
+      !button ||
+      (button.type === "submit" &&
+        button.form &&
+        button.form.hasAttribute("action"))
+    )
+      return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    held = button;
+    document.documentElement.dataset.heldTap = "";
+  };
+  addEventListener("click", hold, true);
+  addEventListener(
+    "tokohalu:hydrated",
+    () => {
+      removeEventListener("click", hold, true);
+      delete document.documentElement.dataset.heldTap;
+      if (held && held.isConnected && !held.disabled) held.click();
+      held = null;
+    },
+    { once: true },
+  );
+})({"taro":"#57309a","tangerine":"#9a3f00","pandan":"#0f5e40","butterfly-pea":"#0f4f72","dragonfruit":"#3b2672","palm-sugar":"#5a3a28","shaved-ice":"#821e34"}, {"banner":"Cuma buat halu. Barangnya gak dikirim, uangmu tetap utuh.","title":"Browser ini belum didukung","body":["Toko Halu bisa dipakai di Chrome 111, Edge 111, Firefox 128, dan Safari 16.4, atau versi yang lebih baru. Di iPhone dan iPad, artinya iOS 16.4 atau yang lebih baru.","Perbarui browser atau sistem perangkatmu, lalu buka Toko Halu lagi. Keranjang dan pesananmu tetap tersimpan di browser ini."]})</script><title>Kebijakan privasi · Toko Halu</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"/><meta name="theme-color" content="#57309A"/><meta name="application-name" content="Toko Halu"/><meta name="apple-mobile-web-app-title" content="Toko Halu"/><meta property="og:type" content="website"/><meta property="og:site_name" content="Toko Halu"/><meta property="og:locale" content="id_ID"/><meta property="og:image" content="https://tokohalu.id/og-image.jpg"/><meta property="og:image:width" content="1200"/><meta property="og:image:height" content="630"/><meta property="og:image:type" content="image/jpeg"/><meta property="og:image:alt" content="Toko Halu. Belanja halu, dompet aman"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:image" content="https://tokohalu.id/twitter-card.jpg"/><meta name="twitter:image:alt" content="Toko Halu. Belanja halu, dompet aman"/><meta name="description" content="Data yang Toko Halu simpan, berapa lama, dan cara menghapusnya. Tanpa iklan, tanpa cookie pelacak, dan tanpa skrip analitik pihak lain."/><meta property="og:title" content="Kebijakan privasi · Toko Halu"/><meta property="og:description" content="Data yang Toko Halu simpan, berapa lama, dan cara menghapusnya. Tanpa iklan, tanpa cookie pelacak, dan tanpa skrip analitik pihak lain."/><meta name="twitter:title" content="Kebijakan privasi · Toko Halu"/><meta name="twitter:description" content="Data yang Toko Halu simpan, berapa lama, dan cara menghapusnya. Tanpa iklan, tanpa cookie pelacak, dan tanpa skrip analitik pihak lain."/><meta property="og:url" content="https://tokohalu.id/privasi"/><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://tokohalu.id/#organization","name":"Toko Halu","url":"https://tokohalu.id/","logo":"https://tokohalu.id/icon-512.png","description":"Toko buat halu. Checkout sepuasnya. Barangnya gak dikirim, uangmu tetap utuh.","founder":{"@type":"Person","name":"arianjinx","url":"https://x.com/arianjinx"}},{"@type":"WebSite","@id":"https://tokohalu.id/#website","name":"Toko Halu","url":"https://tokohalu.id/","inLanguage":"id","publisher":{"@id":"https://tokohalu.id/#organization"}},{"@type":"WebPage","@id":"https://tokohalu.id/privasi","url":"https://tokohalu.id/privasi","name":"Kebijakan privasi","inLanguage":"id","isPartOf":{"@id":"https://tokohalu.id/#website"},"about":{"@id":"https://tokohalu.id/#organization"},"breadcrumb":{"@id":"https://tokohalu.id/privasi#breadcrumb"}},{"@type":"BreadcrumbList","@id":"https://tokohalu.id/privasi#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Beranda","item":"https://tokohalu.id/"},{"@type":"ListItem","position":2,"name":"Kebijakan privasi","item":"https://tokohalu.id/privasi"}]}]}</script><link rel="modulepreload" href="/assets/index-C2HLkDNk.js" fetchpriority="low"/><link rel="modulepreload" href="/assets/privacy-Df4DgSi_.js" fetchpriority="low"/><link rel="modulepreload" href="/assets/page-copy-Bo9A4SlF.js" fetchpriority="low"/><link rel="modulepreload" href="/assets/pages-JT5k9A8x.js" fetchpriority="low"/><link rel="preconnect" href="https://photos.tokohalu.id" crossorigin="anonymous"/><link rel="icon" href="/favicon.ico" sizes="32x32"/><link rel="icon" href="/favicon.svg" type="image/svg+xml"/><link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32"/><link rel="apple-touch-icon" href="/apple-touch-icon.png"/><link rel="manifest" href="/site.webmanifest"/><link rel="canonical" href="https://tokohalu.id/privasi"/></head><body><div class="mx-auto min-h-dvh max-w-app overflow-x-clip bg-page shadow-column "><button type="button" class="fixed top-[calc(env(safe-area-inset-top,0px)+6px)] left-1/2 z-[70] -translate-x-1/2 rounded-sm bg-surface px-4 py-0.5 text-sm leading-5 font-medium text-halu-deep shadow-md focus-ring-on-fill not-focus:sr-only">Langsung ke konten</button><div class="sticky top-0 z-40 flex h-(--banner-h) items-center justify-center gap-1.5 bg-honesty-banner px-3 pt-[env(safe-area-inset-top)] text-center text-[11px] leading-[14px] text-white"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-info shrink-0" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg><span class="line-clamp-2">Cuma buat halu. Barangnya gak dikirim, uangmu tetap utuh.</span></div><div class="pointer-events-none fixed inset-x-0 top-(--banner-h) z-50 mx-auto max-w-app [--pending-color:var(--color-airmail-stripe)]"><div aria-hidden="true" class="pending-bar"></div></div><main id="main" tabindex="-1" class="outline-none"><!--$0--><header class="sticky top-(--banner-h) z-30 flex h-12 items-center gap-2 border-b border-neutral-100 bg-surface px-2"><button type="button" tabindex="0" data-slot="button" aria-label="Kembali" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-sm border border-transparent text-sm whitespace-nowrap transition-[scale,background-color,border-color,color] duration-150 [transition-timing-function:var(--ease-out),ease,ease,ease] select-none active:not-disabled:scale-[0.97] disabled:pointer-events-none [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 hover:bg-neutral-100 disabled:not-data-pending:text-neutral-300 tap-area relative size-9 text-halu-dark"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left size-[26px]" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><h1 class="flex-1 truncate text-lg text-neutral-900">Kebijakan privasi</h1></header><article class="bg-surface px-4 py-4 text-sm leading-relaxed text-neutral-800 *:max-w-[65ch]"><p class="mb-3 text-xs text-neutral-500">Berlaku sejak <!-- -->22 November 2026</p><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Data di perangkatmu</h2><p class="mb-2">Sejak 21 November 2026, Toko Halu jalan tanpa server. Pesanan, Saldo Halu, keranjang, favorit, dan penilaian yang kamu buat sejak itu cuma tersimpan di browser perangkatmu, dan tidak dikirim ke kami. Bagian di bawah menjelaskan data dari sebelum tanggal itu, yang masih tersimpan di server kami.</p><p class="mb-2">Kami menyimpan voucher dan tanda notifikasi yang sudah kamu baca di penyimpanan lokal browser (localStorage) di perangkatmu. Keranjang, penilaian produk, dan favorit beserta koleksinya juga kami simpan di situ, supaya Toko Halu tetap jalan tanpa internet. Salinannya ada di server kami, seperti yang dijelaskan di bawah. Pesanan dan Saldo Halu cuma tersimpan di server.</p><p class="mb-2">Menu Hapus data belanja di Pengaturan menghapus keranjang, voucher, favorit, koleksi, penilaian, pesanan, dan Saldo Halu yang tersimpan di perangkat ini.</p><p class="mb-2">Browser juga menyimpan salinan file aplikasi Toko Halu di perangkatmu, supaya Toko Halu tetap bisa dibuka tanpa internet. Salinan itu tidak berisi data pribadi apa pun.</p><p class="mb-2">Rasa dan mode gelap yang kamu pilih di Tampilan juga tersimpan di perangkat ini saja, tidak dikirim ke server. Pilihan itu tetap ada setelah kamu pakai Hapus data belanja. Ganti pilihan itu di Tampilan. Untuk menghapusnya, hapus data situs di browser.</p><p class="mb-2">Pilihan Telepon kurir di Pengaturan juga tersimpan di perangkat ini saja, tidak dikirim ke server. Telepon dan chat dari kurir cuma tampilan. Suara kurir di telepon adalah rekaman buatan komputer, bukan suara orang. Toko Halu tidak memakai mikrofonmu, dan tidak menyimpan balasan yang kamu pilih di chat itu.</p></section><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Laporan halaman gagal</h2><p class="mb-2">Kalau sebuah halaman gagal dibuka, kamu melihat tulisan "Halaman ini gak bisa dibuka". Saat itu, browser bisa mengirim satu laporan ke server kami.</p><p class="mb-2">Laporan itu berisi versi Toko Halu yang sedang kamu pakai, alamat halaman itu, pesan kesalahannya, dan letak kesalahan itu di file program Toko Halu. Nomor pesanan di alamat dan pesan itu diganti dulu dengan tanda, jadi tidak ikut terkirim.</p><p class="mb-2">Server juga mencatat nama browser yang kamu pakai, nomor versi utamanya, dan sistemnya kalau iOS atau Android, misalnya Safari 17 di iOS. Detail lain tentang perangkatmu tidak dicatat.</p><p class="mb-2">Laporan itu tidak berisi keranjang, pesanan, Saldo Halu, atau kode apa pun yang bisa mengenali kamu. Kami memakainya cuma untuk tahu ada halaman yang rusak, lalu memperbaikinya.</p><p class="mb-2">Server menghitung jumlah laporan dan bisa mencatatnya di log teknis, yang kami simpan paling lama 7 hari. Cloudflare memproses alamat IP-mu seperti permintaan lain, seperti yang dijelaskan di bagian Infrastruktur.</p></section><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Akun lama dan data di server</h2><p class="mb-2">Sejak 21 November 2026, Toko Halu tidak memakai akun. Kamu tidak bisa lagi daftar atau masuk, dan kami tidak akan membukanya lagi.</p><p class="mb-2">Server kami masih menyimpan data dari sebelum tanggal itu. Datanya berupa akun tamu, akun kontributor, request produk, keranjang, favorit, koleksi, penilaian, pesanan, dan riwayat Saldo Halu.</p><p class="mb-2">Akun kontributor berisi email, nama panggilan, dan password dalam bentuk hash, bukan teks aslinya. Server juga menyimpan sesi masuk, beserta alamat IP dan jenis browser saat itu.</p><p class="mb-2">Kami tidak membagikan data itu ke siapa pun. Kami juga tidak memakainya lagi.</p><p class="mb-2">Pada 7 Desember 2026, kami akan menghapus semua data itu dari database. Cadangan otomatisnya ikut terhapus paling lambat 6 Januari 2027.</p><p class="mb-2">Setelah itu, kami hanya menyimpan angka hitungan tanpa nama, email, atau nomor akun. Misalnya jumlah checkout per hari dan total uang yang gak jadi dibelanjakan semua pembeli.</p><p class="mb-2">Sebelum 7 Desember 2026, kamu bisa meminta salinan datamu, atau meminta kami menghapusnya lebih cepat. Salinannya gratis. Kirim email ke support@tokohalu.id dari alamat yang kamu daftarkan. Kami membalas paling lambat 3 hari setelah emailmu masuk.</p><p class="mb-2">Akun tamu tidak terhubung ke email, jadi kami tidak bisa mencocokkannya dengan pemiliknya. Data akun tamu ikut terhapus pada 7 Desember 2026.</p><p class="mb-2">Kami tidak akan pernah meminta password, kode, atau data pembayaran lewat email. Kalau ada email yang mengaku dari Toko Halu dan meminta itu, email itu bukan dari kami.</p></section><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Data yang kami terima</h2><p class="mb-2">Server membuat akun tamu untuk browser ini saat kamu pertama kali mengisi keranjang, menyukai produk, membuat koleksi, memberi penilaian, checkout, atau isi saldo. Di akun tamu itu, server menyimpan keranjang, favorit, koleksi, penilaian, pesanan, dan Saldo Halu-mu. Akun tamu cuma berupa nomor acak, tanpa nama, email, atau data pribadi lain. Sesinya disimpan sebagai cookie, beserta alamat IP dan jenis browser saat sesi itu dibuat.</p><p class="mb-2">Kalau kamu daftar atau masuk, semuanya pindah ke akunmu dan akun tamunya dihapus. Kalau kamu keluar, isinya hilang dari browser ini tapi tetap ada di akunmu. Kami menghapus akun tamu yang 90 hari gak dipakai dan gak punya pesanan.</p><p class="mb-2">Saat checkout, browser mengirim daftar produk, jumlahnya, total yang kamu lihat, dan nomor acak untuk tombol Bayar. Server menghitung ulang harganya dan menahan stok Flash Sale selama 15 menit. Lalu server menyimpan satu pesanan per toko, beserta produk, harga, status, dan waktunya.</p><p class="mb-2">Dompet Halu mencatat pembayaranmu dengan Saldo Halu, beserta riwayat isi saldo, pembayaran, dan pengembaliannya. Dompet Halu adalah sistem pembayaran tiruan milik Toko Halu sendiri. Server juga menjumlahkan total semua pesanan untuk angka uang yang gak jadi dibelanjakan semua pembeli. Kami tidak menerima nama, alamat, nomor telepon, email, atau data pembayaran.</p><p class="mb-2">Untuk bagian Terlaris di Beranda, server menghitung per produk berapa pembeli berbeda yang sudah membayarnya dan berapa unit yang terjual. Yang disimpan cuma dua angka itu per produk, tanpa nomor akun siapa pun. Produk yang baru dibayar satu pembeli gak tampil di Terlaris. Akun tim Toko Halu dan akun yang dibuat skrip atau bot gak ikut dihitung.</p><p class="mb-2">Browser ini mengirim pesanan lama yang dulu tersimpan di situ ke server, sekali saja, waktu kamu pertama kali tersambung. Dengan begitu, pesanan itu tetap kelihatan di Pesanan saya. Saldo Halu lamamu ikut dipindah.</p><p class="mb-2">Kami juga memakai keranjang dan favoritmu untuk mengurutkan Rekomendasi di Beranda, supaya kategori yang kamu suka lebih sering muncul. Waktu Beranda memuat Rekomendasi, browser mengirim kode produk di keranjang dan favoritmu, paling banyak 20 dari masing-masing. Kalau keduanya kosong, gak ada yang dikirim.</p><p class="mb-2">Server memakai kode itu cuma untuk menghitung bobot per kategori. Server tidak menyimpan apa pun dari permintaan itu. Halaman Rekomendasi berikutnya cuma membawa bobot itu, bukan kode produknya. Kode produk itu ada di alamat permintaan, jadi bisa ikut tercatat di log teknis. Log itu dijelaskan di bagian Infrastruktur.</p><p class="mb-2">Tiap tengah malam WIB, server menghitung angka harian Toko Halu dari data di atas. Yang dihitung adalah jumlah pembeli baru, akun baru, pembeli yang aktif, checkout, pembayaran beserta totalnya, pesanan, dan penilaian. Yang disimpan cuma jumlahnya, tanpa nama, email, atau nomor akun siapa pun. Angka itu tetap disimpan walaupun akunmu dihapus. Server menandai akun yang dibuat skrip atau bot waktu akun itu dibuat, dari jenis browser yang dikirim. Akun itu gak ikut dihitung.</p><p class="mb-2">Kalau kamu mendaftar sebagai kontributor, server menyimpan email, hash password, nama panggilan, dan request kamu. Server juga menyimpan cookie sesi supaya kamu tetap masuk. Kami memakai emailmu cuma untuk masuk. Kami tidak pernah menampilkannya dan tidak mengirim apa pun ke situ. Untuk keamanan, sesi menyimpan alamat IP dan jenis browser saat kamu masuk. Nama panggilanmu tampil untuk umum di produk yang ditambahkan dari request kamu. Request yang belum atau tidak ditambahkan tidak tampil untuk umum.</p><p class="mb-2">Untuk menghapus akun kontributor beserta request-nya, kirim email ke support@tokohalu.id dari alamat yang kamu daftarkan.</p></section><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Infrastruktur</h2><p class="mb-2">Toko Halu berjalan di Cloudflare. Cloudflare memproses alamat IP dan data teknis permintaan untuk keamanan, pembatasan laju, dan log teknis. Kami menyimpan log teknis server Toko Halu, termasuk alamat tiap permintaan, paling lama 7 hari. Foto produk dikirim dari server Toko Halu sendiri, jadi membuka halaman produk tidak menghubungi Wikimedia Commons atau situs lain.</p><p class="mb-2">Server membatasi jumlah checkout per hari. Untuk itu, server menghitung checkout hari itu per akun dan per kode alamat IP. Server juga membatasi perubahan keranjang, favorit, koleksi, dan penilaian per hari, dan menghitungnya per kode alamat IP. Kode itu dibuat dari alamat IP-mu dan angka acak harian yang dijelaskan di bawah, jadi alamat IP-mu sendiri tidak disimpan. Server menghapus hitungan itu setelah harinya lewat, biasanya tengah malam WIB.</p></section><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Hitungan kunjungan</h2><p class="mb-2">Server menambah satu ke hitungan kunjungan hari itu tiap kali kamu membuka Toko Halu dari luar. Misalnya lewat link yang dibagikan, hasil pencarian, atau ikon di layar utama. Server cuma ikut mencatat negara yang dikirim Cloudflare, jenis perangkat (ponsel, tablet, atau komputer), dan nama situs asalmu. Nama situs asal cuma tercatat kalau browser mengirimnya, tanpa alamat halamannya. Pindah layar di dalam Toko Halu gak dihitung lagi.</p><p class="mb-2">Server juga menghitung berapa orang berbeda yang berkunjung hari itu. Caranya, server membuat kode dari alamat IP dan jenis browsermu, dicampur angka acak yang berganti tiap hari. Server membuang angka acak itu setelah harinya lewat. Jadi, kunjunganmu di hari yang berbeda gak bisa disambungkan. Server menghapus kodenya waktu mencatat jumlah pengunjung hari itu, biasanya tengah malam WIB.</p><p class="mb-2">Yang kami simpan seterusnya cuma jumlah kunjungan per hari menurut negara, jenis perangkat, dan situs asal, plus jumlah pengunjung per hari. Kunjungan dari bot dan skrip gak dihitung.</p><p class="mb-2">Sejak 21 November 2026, halaman Toko Halu dikirim tanpa lewat server, jadi server tidak menghitung kunjungan lagi. Sebagai gantinya, kami membaca jumlah yang sudah dihitung Cloudflare dari permintaan yang dilayaninya. Isinya jumlah kunjungan dan halaman yang dibuka menurut alamat halaman, negara, dan jenis perangkat, plus jumlah alamat IP berbeda per hari. Kami cuma membaca jumlahnya, tanpa meminta alamat IP atau data lain soal siapa yang membuka. Jumlah itu tidak kami simpan, dan tidak ada skrip atau cookie tambahan di browsermu.</p></section><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Tanpa iklan dan cookie pelacak</h2><p class="mb-2">Pembeli tidak perlu daftar. Tidak ada iklan, cookie pelacak, atau skrip analitik dari pihak lain. Server Toko Halu sendiri yang mengerjakan hitungan kunjungan di atas, tanpa cookie. Sejak 21 November 2026, jumlahnya dibaca dari Cloudflare, juga tanpa cookie.</p><p class="mb-2">Toko Halu memakai cookie cuma buat sesi. Ada cookie sesi akun tamu atau akunmu. Ada juga cookie penanda database selama 10 menit setelah kamu menulis sesuatu, supaya perubahanmu langsung kelihatan. Isinya cuma penanda versi database, bukan data pribadi.</p><p class="mb-2">Lab Performa di Pengaturan mengukur kecepatan halaman hanya di perangkatmu dan tidak mengirim hasilnya ke mana pun.</p></section><section class="mb-4"><h2 class="mb-1 font-medium text-neutral-900">Kontak</h2><p class="mb-2">Pertanyaan atau permintaan soal data pribadi, sesuai UU Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi, bisa kamu kirim ke support@tokohalu.id.</p></section><p class="text-xs text-neutral-500">Toko Halu dibuat oleh<!-- --> <a href="https://x.com/arianjinx" class="text-halu-dark underline underline-offset-2">arianjinx</a>.</p></article><footer class="mt-3 flex flex-col items-center gap-2 px-4 pt-5 pb-8 text-center text-xs text-neutral-500"><div class="flex flex-wrap justify-center gap-x-4 gap-y-1"><a class="press hover:text-halu-dark" href="/tentang">Tentang Toko Halu</a><a class="press hover:text-halu-dark" href="/syarat">Syarat dan ketentuan</a><a class="press hover:text-halu-dark active" href="/privasi" data-status="active" aria-current="page">Kebijakan privasi</a><a class="press hover:text-halu-dark" href="/kredit-foto">Kredit foto</a><a href="mailto:support@tokohalu.id?subject=Takedown%20Toko%20Halu" class="press hover:text-halu-dark">Laporkan konten</a></div><p>Toko Halu tidak berafiliasi dengan marketplace atau merek mana pun.</p><p>Dibuat oleh<!-- --> <a href="https://x.com/arianjinx" class="font-medium text-halu-dark">arianjinx</a> <!-- -->· tokohalu.id</p></footer><!--/$--></main><!--$1--><!--/$--><div role="status" aria-live="polite" aria-atomic="true"></div><div role="status" aria-live="polite" aria-atomic="true" class="pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-app px-3"></div></div><noscript>Aktifkan JavaScript untuk membuka Toko Halu. Uangmu tetap utuh.</noscript><script data-tsr-stream-part="">(self.$R=self.$R||{})["tsr"]=[];self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.initialized?e():this.buffer.push(e)},buffer:[]};$_TSR.router=($R=>$R[0]={manifest:$R[1]={routes:$R[2]={__root__:$R[3]={preloads:$R[4]=["/assets/index-C2HLkDNk.js"],scripts:$R[5]=[$R[6]={attrs:$R[7]={type:"module",async:!0,src:"/assets/index-C2HLkDNk.js"}}]},"/privasi":$R[8]={preloads:$R[9]=["/assets/privacy-Df4DgSi_.js","/assets/page-copy-Bo9A4SlF.js","/assets/pages-JT5k9A8x.js"]}}},matches:$R[10]=[$R[11]={i:"__root__#",u:1796302801985,s:"success",l:$R[12]={renderedAt:1796302801985},ssr:!0},$R[13]={i:"#privasi#privasi",u:1796302801985,s:"success",ssr:!0}]})($R["tsr"]);$_TSR.e();{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute('data-tsr-stream-part'))p.remove();s.remove()}</script><script type="module" async="" src="/assets/index-C2HLkDNk.js"></script><script>document.currentScript.remove();/*$tsr-stream-boundary*/</script></body></html>

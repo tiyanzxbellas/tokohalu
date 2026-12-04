@@ -1,0 +1,1 @@
+import{t as e}from"./join-CVUvIvEw.js";import{pa as t}from"./index-C2HLkDNk.js";var n=()=>t(e,{mode:`sign-in`});export{n as component};

@@ -1,0 +1,1 @@
+import{t as e}from"./product-UuJLDvNe.js";var t=e;export{t as notFoundComponent};

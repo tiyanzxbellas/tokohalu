@@ -1,0 +1,1 @@
+import{n as e}from"./orders-DriRIvOP.js";import{p as t,pa as n}from"./index-C2HLkDNk.js";var r=function(){let{tab:r=`packing`,review:i}=t.useSearch();return n(e,{tab:r,review:i})};export{r as component};

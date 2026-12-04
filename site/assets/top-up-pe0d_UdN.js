@@ -1,0 +1,1 @@
+import{t as e}from"./wallet-BD5C9w8P.js";import{d as t,pa as n}from"./index-C2HLkDNk.js";var r=function(){let{amountIdr:r=null}=t.useSearch();return n(e,{amountIdr:r},r)};export{r as component};

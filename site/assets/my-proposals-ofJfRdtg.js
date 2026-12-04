@@ -1,0 +1,1 @@
+import{t as e}from"./proposals-i4R31fpJ.js";import{pa as t}from"./index-C2HLkDNk.js";var n=()=>t(e,{tab:`mine`});export{n as component};

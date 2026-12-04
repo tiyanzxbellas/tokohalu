@@ -1,0 +1,1 @@
+import{li as e,pa as t}from"./index-C2HLkDNk.js";function n({className:n,...r}){return t(`label`,{"data-slot":`label`,className:e(`text-sm font-medium select-none`,n),...r})}export{n as t};

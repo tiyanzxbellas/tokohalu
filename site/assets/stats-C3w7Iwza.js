@@ -1,0 +1,1 @@
+import{s as e}from"./stats-Cw6UX66I.js";import{c as t,pa as n}from"./index-C2HLkDNk.js";var r=function(){return n(e,{search:t.useSearch()})};export{r as component};

@@ -1,0 +1,1 @@
+import{i as e}from"./page-copy-Bo9A4SlF.js";import{n as t}from"./pages-JT5k9A8x.js";import{pa as n}from"./index-C2HLkDNk.js";var r=()=>n(t,{page:e.terms});export{r as component};

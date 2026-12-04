@@ -1,0 +1,1 @@
+import{t as e}from"./proposals-i4R31fpJ.js";import{m as t,pa as n}from"./index-C2HLkDNk.js";var r=function(){let{tab:r=`propose`}=t.useSearch();return n(e,{tab:r})};export{r as component};

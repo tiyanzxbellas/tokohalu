@@ -1,0 +1,14 @@
+# scratch / crawl artifacts at repo root (not part of the site)
+/index.html
+/product.html
+/product-links.txt
+/slugs.txt
+/photo-urls.txt
+/card-urls.txt
+/todo.txt
+/catalogue.json
+/crawl_assets.py
+/dl_imgs.py
+/assets-index.js
+/build.json
+/.git/

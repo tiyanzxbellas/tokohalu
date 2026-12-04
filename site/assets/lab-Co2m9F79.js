@@ -1,0 +1,1 @@
+import{LabScreen as e}from"./lab-OXF-wEm2.js";var t=e;export{t as component};
