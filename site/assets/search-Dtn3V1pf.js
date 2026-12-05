@@ -1,0 +1,1 @@
+import{Fa as e,Rr as t,_ as n,la as r,pa as i,v as a,y as o,zr as s}from"./index-C2HLkDNk.js";var c=function(){let[c,l]=e(n.useSearch()),u=r({select:e=>e.pathname===t.search?e.search:null}),d=u&&s.search(u);d&&(d.q!==c.q||d.category!==c.category)&&l(d);let{q:f=``,category:p=null}=d??c,m=o(n.useLoaderData());return i(a,{q:f,category:p,data:m})};export{c as component};
